@@ -51,6 +51,43 @@ function rewriteSetCookie(raw) {
     .join('; ');
 }
 
+// ============ 会话 Cookie 罐 ============
+// 上游的会话 Cookie 可能是会话级/短时效，切到别的软件再回来就丢了。
+// 这里把它另存进一个长效 Cookie（dvjar），请求时自动补回给上游。
+const JAR_COOKIE = 'dvjar';
+const JAR_MAX_AGE = 15552000; // 180 天
+
+function parseCookieHeader(raw) {
+  const out = {};
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i <= 0) continue;
+    out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+function encodeJar(obj) {
+  return btoa(JSON.stringify(obj)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function decodeJar(value) {
+  try {
+    const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
+    return JSON.parse(atob(b64));
+  } catch {
+    return {};
+  }
+}
+
+function splitSetCookie(c) {
+  const pair = c.split(';')[0].trim();
+  const i = pair.indexOf('=');
+  if (i <= 0) return null;
+  return { name: pair.slice(0, i).trim(), value: pair.slice(i + 1).trim() };
+}
+
+
 export default {
   async fetch(request) {
     const incoming = new URL(request.url);
@@ -69,6 +106,18 @@ export default {
 
     const headers = new Headers(request.headers);
     for (const name of STRIP_REQUEST_HEADERS) headers.delete(name);
+
+    // 取出浏览器 Cookie，与 Cookie 罐合并（浏览器实时 Cookie 优先），dvjar 不发给上游
+    const browserCookies = parseCookieHeader(headers.get('cookie') || '');
+    const savedJar = browserCookies[JAR_COOKIE] ? decodeJar(browserCookies[JAR_COOKIE]) : {};
+    delete browserCookies[JAR_COOKIE];
+
+    const mergedCookies = { ...savedJar, ...browserCookies };
+    const mergedCookieHeader = Object.keys(mergedCookies).length
+      ? Object.entries(mergedCookies).map(([k, v]) => `${k}=${v}`).join('; ')
+      : '';
+    if (mergedCookieHeader) headers.set('cookie', mergedCookieHeader);
+    else headers.delete('cookie');
 
     const init = { method: request.method, headers, redirect: 'manual' };
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -94,9 +143,37 @@ export default {
     const setCookies = typeof upstream.headers.getSetCookie === 'function'
       ? upstream.headers.getSetCookie()
       : (upstream.headers.get('set-cookie') ? [upstream.headers.get('set-cookie')] : []);
+
+    // 同步更新 Cookie 罐
+    const nextJar = { ...savedJar };
+    let jarChanged = false;
+    for (const c of setCookies) {
+      const kv = splitSetCookie(c);
+      if (!kv) continue;
+      const lower = c.toLowerCase();
+      const removed = /max-age\s*=\s*0(\D|$)/.test(lower) ||
+        /expires\s*=\s*thu,\s*01\s*jan\s*1970/.test(lower);
+      if (removed) {
+        if (kv.name in nextJar) { delete nextJar[kv.name]; jarChanged = true; }
+      } else if (kv.value) {
+        nextJar[kv.name] = kv.value;
+        jarChanged = true;
+      }
+    }
+
     if (setCookies.length) {
       out.delete('set-cookie');
       for (const c of setCookies) out.append('set-cookie', rewriteSetCookie(c));
+    }
+
+    // 登出时清空罐；否则把罐写回长效 Cookie
+    if (incoming.pathname === '/api/user/logout') {
+      out.append('set-cookie', `${JAR_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+    } else if (jarChanged && Object.keys(nextJar).length) {
+      const encoded = encodeJar(nextJar);
+      if (encoded.length <= 3500) {
+        out.append('set-cookie', `${JAR_COOKIE}=${encoded}; Path=/; Max-Age=${JAR_MAX_AGE}; HttpOnly; Secure; SameSite=Lax`);
+      }
     }
 
     // HTML 不缓存，避免上游 s-maxage=1年 导致内容长期不更新；静态资源仍按上游缓存策略
