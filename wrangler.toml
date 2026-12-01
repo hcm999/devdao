@@ -1,0 +1,10 @@
+name = "devdao-mirror"
+main = "src/index.js"
+compatibility_date = "2026-10-15"
+
+# 先在 workers.dev 上验证，再绑定自定义域名
+workers_dev = true
+
+routes = [
+  { pattern = "devdao.ganaweb3.top", custom_domain = true }
+]
