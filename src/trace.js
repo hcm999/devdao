@@ -39,7 +39,7 @@ const PAGE = String.raw`<!DOCTYPE html>
 </head>
 <body>
 <h1>推荐关系追溯</h1>
-<div class="sub">同源调用原站接口，自动使用当前登录态；数据只在本地浏览器展示，不上传。</div>
+<div class="sub">数据只在本地浏览器展示，不上传。</div>
 
 <div class="row">
   <input id="addr" placeholder="起始地址 0x...（留空则使用当前登录地址）" spellcheck="false">
