@@ -1,6 +1,8 @@
 // devdao.io 整站镜像：所有请求原样反代到上游，保留 UI 与实时数据
 // 部署后通过自定义域名 devdao.ganaweb3.top 访问
 
+import { handleTrace } from './trace.js';
+
 const UPSTREAM = 'https://devdao.io';
 
 // 转发请求时要丢弃的头（由 Cloudflare / 浏览器注入，会影响上游判断）
@@ -91,6 +93,10 @@ function splitSetCookie(c) {
 export default {
   async fetch(request) {
     const incoming = new URL(request.url);
+
+    // 追溯工具页（同源，沿用登录态），不影响其余反代逻辑
+    const trace = handleTrace(incoming);
+    if (trace) return trace;
 
     // 探针：确认 Worker 已经接管该域名
     if (incoming.pathname === '/__mirror_ping') {
