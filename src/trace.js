@@ -1,4 +1,4 @@
-// 推荐关系追溯工具页：/__trace
+// 推荐关系追溯工具页：/tjgx
 // 同源运行，浏览器自动携带登录 Cookie，不需要复制凭证
 // 仅新增此文件 + index.js 中一处入口判断，不影响原有反代逻辑
 
@@ -278,7 +278,7 @@ $('btnCsv').onclick = () => {
 </html>`;
 
 export function handleTrace(url) {
-  if (url.pathname === '/__trace' || url.pathname === '/__trace/') {
+  if (url.pathname === '/tjgx' || url.pathname === '/tjgx/') {
     return new Response(PAGE, {
       headers: {
         'content-type': 'text/html; charset=utf-8',
